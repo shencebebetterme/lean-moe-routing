@@ -1,6 +1,6 @@
-# Lean MoE
+# Lean MoE Routing
 
-[中文](README.zh-CN.md) · [Trace format](docs/trace.md) · [Proof map](docs/proofs.md)
+[中文](README.zh-CN.md) · [Trace format](docs/trace.md) · [Proof map](docs/proofs.md) · [Lean Portfolio](https://github.com/shencebebetterme/lean-portfolio)
 
 **How much space does each expert need when router scores can move by one
 tick?** Run an exact top-k router, validate an expert-major dispatch and

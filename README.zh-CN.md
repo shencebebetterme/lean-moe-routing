@@ -1,6 +1,6 @@
-# Lean MoE
+# Lean MoE Routing · 混合专家路由
 
-[English](README.md) · [输入格式](docs/trace.md) · [定理索引](docs/proofs.md)
+[English](README.md) · [输入格式](docs/trace.md) · [定理索引](docs/proofs.md) · [Lean 项目目录](https://github.com/shencebebetterme/lean-portfolio/blob/main/README.zh-CN.md)
 
 **路由分数最多偏移 1 个单位时，每个专家要预留几个槽位？**
 这个 Lean 4 项目从整数分数计算 Top-K，核对专家分发表，再按词元合并结果。
