@@ -10,7 +10,8 @@
 
 模型从整数分数和已解码的列表开始，容量不足则拒绝，不丢弃或改派任务。
 最坏负载按每个分数可独立扰动计算，若误差之间存在相关性，实际所需容量可能更小。
-输入的门控系数和专家响应按词元、专家索引。合并等价定理要求贡献固定并采用精确整数运算。
+基础格式和双文件 EP 格式接收稠密门控系数和专家响应。新记录从源特征和模型参数推导专家响应。
+合并等价定理要求贡献固定并采用精确整数运算。
 Softmax、浮点归约、JSON 解析、物理访存、运行时执行和记录来源仍需单独确认。
 
 ## 两个分差相同的词元，稳定性却不同
@@ -77,7 +78,7 @@ python3 scripts/verify_ep.py examples/ep.json examples/ep-transport.json /tmp/EP
 
 安装 [PyTorch CPU 依赖](requirements-torch.txt)后执行
 `PYTHON=.venv/bin/python scripts/check.sh --gloo`，即可[复现差分测试](docs/parallel.md)。
-15 组正常批次和 1 组注入故障的记录均逐份重放证书。离线回归只需 `scripts/check.sh`。
+双文件测试逐份重放 15 组正常批次和 1 组注入故障的证书。离线回归只需 `scripts/check.sh`。
 
 [Lean 证明](Moe/Parallel.lean)把每个物理槽关联到全局专家及观测值，证明每项任务恰好传输一次、
 逆置换覆盖每个物理位置，再从通信编号与返回缓冲区推导恢复值和稠密加权和。
@@ -89,6 +90,36 @@ python3 scripts/verify_ep.py examples/ep.json examples/ep-transport.json /tmp/EP
 模型信任稠密参考表、采集过程与外部解析，假设机器整数运算不溢出。
 样例在各进程复制输入，仅传输任务编号与标量输出。网络实现、浮点归约和生产运行时不在证明范围内。
 如果仅交换两个完全相同的标量，所有记录中的编号和索引均不变，则无法观测这次交换。
+
+## 专家读错输入，为什么收发和最终结果都对？
+
+[双进程 Gloo 记录](examples/workers.json)中，进程 0 将词元 2 发往全局专家 2。
+进程 1 接收任务 5，把三个特征放入本地第 0 行的 1 号槽位，再计算两层整数 MLP。
+第一个神经元的激活前数值是 −10。[故障记录](examples/workers-bad.json)
+在**接收之后**将首个输入从 −2 改成 −1，激活前数值变成 −9。
+两者经过 ReLU 都是零，三轮 Gloo 通信、恢复的每个标量和最终结果
+`[4,97,-1,180]` 完全相同。
+
+```sh
+lake build
+out=$(mktemp -d)
+python3 -S scripts/workers.py examples/workers.json --write "$out/Workers.lean"
+python3 -S scripts/workers.py examples/workers.json --verify "$out/Workers.lean"
+python3 -S scripts/workers.py examples/workers-bad.json         # 退出码 1，worker_input
+python3 -S scripts/workers.py examples/workers-output-bad.json  # 退出码 1，worker_output
+```
+
+[Lean 证明](Moe/Workers.lean)核对每个槽位的输入、本地参数分片、ReLU 向量及标量投影，
+再从带编号的回包和实测逆置换推导出与单进程 Top-K 加权和相同的结果。
+[第二种故障](examples/workers-output-bad.json)发生在计算输出时，
+错误经反向通信传回源进程，词元 2 的加权和从 −1 变成 2。两份故障记录都通过了单独的通信检查。
+`redistribute` 定理还覆盖将同一模型从两个进程重分到四个进程并逐一改变源词元归属的情况，
+证明每个恢复标量与最终加权和在两种布局下均相同。
+
+这条有界 L5 路径只需 Python 3.10 以上和 Lean。拒绝证书复验成功也返回 1，
+证书错配、输入格式或内核重放错误返回 2。[采集与复验说明](docs/workers.zh-CN.md)
+列出可信输入、[空收发记录](examples/workers-alt.json)以及在 2、3、4 个 CPU 进程上
+重跑 15 组记录的命令。
 
 ## 用 Lean 内核复核自己的记录
 

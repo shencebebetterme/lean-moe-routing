@@ -17,6 +17,7 @@ lake env lean -DwarningAsError=true tests/Examples.lean
 lake env leanchecker Moe Cli Cli.Proof Cli.Parallel Main
 "${PYTHON:-python3}" tests/check.py
 "${PYTHON:-python3}" tests/parallel.py
+"${PYTHON:-python3}" -S tests/workers.py
 if "$ort" || "$gloo"; then
     tmp=$(mktemp -d)
     trap 'rm -rf -- "$tmp"' EXIT
@@ -28,7 +29,9 @@ fi
 if "$gloo"; then
     GLOO_SOCKET_IFNAME="${GLOO_SOCKET_IFNAME:-lo}" OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}" \
         "${PYTHON:-python3}" scripts/gloo.py --export "$tmp"
-    for sample in examples/ep*.json; do
+    GLOO_SOCKET_IFNAME="${GLOO_SOCKET_IFNAME:-lo}" OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}" \
+        "${PYTHON:-python3}" scripts/capture_workers.py --export "$tmp" --extended
+    for sample in examples/ep*.json examples/workers*.json examples/extended/redistributed.json; do
         cmp "$sample" "$tmp/${sample##*/}"
     done
 fi

@@ -11,9 +11,10 @@ Verify top-k routing, expert capacity, dispatch and weighted recombination in Le
 Proofs start at integer scores and typed lists. The router has no token
 dropping, capacity rerouting, grouped constraints or stochastic noise.
 The perturbation budget bounds the score errors independently. Correlated
-errors may require less capacity. Expert outputs and gate coefficients are
-supplied in dense token-by-expert tables. Equal routing decisions ensure an
-equal exact sum only when those contributions remain fixed. Softmax,
+errors may require less capacity. The basic and paired EP formats take
+dense expert outputs and gates. The worker format derives expert outputs
+from source features and model parameters. Equal routing decisions ensure
+an equal exact sum only when contributions remain fixed. Softmax,
 floating-point accumulation, parsing, memory transfers, provider execution
 and the provenance of captured bytes remain outside the proof. The
 [proof map](docs/proofs.md) gives precise assumptions and theorem names.
@@ -88,8 +89,8 @@ and final outputs unchanged. The checker detects the wrong job IDs.
 
 [Reproduce the PyTorch comparisons](docs/parallel.md) with
 `PYTHON=.venv/bin/python scripts/check.sh --gloo` after installing
-[the CPU packages](requirements-torch.txt). The suite checks 15 good
-batches and one injected inverse fault, then replays all 16 certificates.
+[the CPU packages](requirements-torch.txt). The paired EP tests check 15
+good batches and one injected inverse fault, then replay all 16 certificates.
 Run `scripts/check.sh` for the offline regressions without PyTorch.
 
 The [proof](Moe/Parallel.lean) establishes that each job occurs once on
@@ -107,6 +108,40 @@ overflow. The example sends job IDs with replicated inputs. The proof
 does not verify the network, floating-point reductions or a production
 runtime. Swapping identical scalar payloads without changing any recorded
 ID or index is unobservable.
+
+## A worker can read the wrong features and return the right answer
+
+In this [two-rank Gloo run](examples/workers.json), rank 0 sends token 2
+to global expert 2. Rank 1 receives job 5, gathers its three features into
+slot 1 of local row 0 and computes a two-layer integer MLP. The first
+hidden neuron sees −10. In the [faulty run](examples/workers-bad.json)
+the first feature changes from −2 to −1 **after reception**. The neuron
+now sees −9. ReLU maps both values to zero, so all three Gloo exchanges,
+every restored scalar and the final outputs `[4,97,-1,180]` still agree.
+
+```sh
+lake build
+out=$(mktemp -d)
+python3 -S scripts/workers.py examples/workers.json --write "$out/Workers.lean"
+python3 -S scripts/workers.py examples/workers.json --verify "$out/Workers.lean"
+python3 -S scripts/workers.py examples/workers-bad.json         # exit 1, worker_input
+python3 -S scripts/workers.py examples/workers-output-bad.json  # exit 1, worker_output
+```
+
+[Lean](Moe/Workers.lean) checks each gathered input, local parameter shard,
+ReLU vector and scalar projection. It derives the match with a single-process
+top-k weighted sum from tagged replies and the recorded inverse. The
+[second fault](examples/workers-output-bad.json) reaches the reverse
+exchange, changing token 2's total from −1 to 2. Both faulty runs pass
+a communication-only check. The `redistribute` theorem also covers moving
+the same model from two to four ranks and changing the source of every
+token. The restored scalars and final sums stay fixed across both layouts.
+
+This bounded L5 path uses Python 3.10+ and Lean. A valid proof of rejection
+also exits 1. A stale proof, malformed record or replay failure exits 2.
+See [worker captures](docs/workers.md) for the trust boundary, the
+[empty-rank case](examples/workers-alt.json) and how to repeat 15 CPU
+captures with two, three and four processes.
 
 ## Replay an input in the kernel
 

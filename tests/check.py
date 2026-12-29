@@ -212,8 +212,8 @@ def replay():
         proof = Path(tmp) / "Replay.lean"
         count = 0
         for path in sorted((ROOT / "examples").glob("*.json")):
-            if path.name.startswith("ep"):
-                continue  # Paired EP fixtures are tested separately.
+            if path.name.startswith(("ep", "workers")):
+                continue  # Parallel and worker fixtures have dedicated kernel replays.
             expected = 1 if path.stem == "duplicate" else 0
             p = subprocess.run([EXE, path], capture_output=True, text=True)
             assert p.returncode == expected

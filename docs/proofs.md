@@ -133,3 +133,30 @@ Each positive EP certificate instantiates the inverse, restored-value and
 output results. Negative certificates prove rejection. Use the
 [paired verifier](parallel.md#verify-a-paired-certificate) to bind
 these results to the original byte streams and expected verdict.
+
+## 7. Worker operands and two-layer experts
+
+The [worker format](workers.md) carries source features, model parameters,
+worker tensors and three int64 exchanges. [Worker.lean](../Moe/Worker.lean)
+defines the integer MLP. `Worker.runs_exact` lifts the permutation of
+received packets with offsets to a permutation of complete computations.
+`Worker.back_exact` recovers the ordered tagged output after scatter.
+
+In [Workers.lean](../Moe/Workers.lean), `Trace.incoming_perm` accounts for
+every top-k assignment. `local_to_global` identifies the parameter shard
+using rank, physical expert row and the division algorithm. `worker_exact`
+then connects each receive offset to its return. `source_exact` derives
+the reply sequence on each source from global conservation of tagged
+replies and the source's observed IDs.
+
+`slot_provenance` follows any live slot to one source token and top-k
+position, including the actual features, expert weights, activation,
+projection, both source buffers and restored value. `sound` yields the
+single-process weighted sum, per-job restored values, inverse permutation
+and permutation of complete runs. Its hypothesis checks the physical
+scatter, never a supplied table of dense responses.
+
+`redistribute` compares two accepted runs with the same k, scores, gates,
+source features and global experts. The expert count follows from the
+parameter list. Changing rank count, token ownership, local shard width,
+slot order or padding preserves the restored values and final weighted sum.
