@@ -1,7 +1,7 @@
 # What the kernel checks
 
-Only the score bounds, capacity and typed lists occur in the theorems.
-Proofs use Lean's standard library. The CLI credits no proof to a solver,
+Proofs over integer scores, capacities and typed records use Lean's
+standard library. The CLI credits no proof to a solver,
 native executable or recorded backend result.
 
 ## 1. A total ranking and sharp margins
@@ -106,11 +106,30 @@ with `leanchecker`.
 [Parallel.lean](../Moe/Parallel.lean) uses the [paired EP format](parallel.md).
 Within `Moe.EP.Trace`, `segment_iff` and `expert_address` identify peer
 membership and the global expert reconstructed from a local row.
-`transport_exact` fixes both exchanges and the inverse. `inverse_pair`
-recovers the original job ID and value at any restored position with
-an inverse entry. `slot_exact` connects the worker grid to the original
-dispatch theorem. `restored_jobs` proves multiset equality including
-job identities, weights and returned scalars. `total_eq` transfers a sum
-over those receipts through the physical grid. `combined_exact` uses
-`combine_eq` to conclude equality with single-process routing. The
-checker compares the claimed outputs only to a scatter of restored values.
+`slot_exact` connects the worker grid to the original dispatch theorem.
+`worker_cell` translates a rank and local row into the global expert ID.
+It proves that a live origin names a selected expert at that position,
+binds the observed value to the dense table and forces padding to have
+no reading.
+
+`transport_exact` exposes the two checked exchanges and the recorded
+inverse lookup. `rankMajor_perm` proves the source and destination
+buckets partition the indexed router jobs. `wire_perm` then pairs each
+dispatch ID with its reverse payload and proves a permutation of the
+indexed dense responses. `inverse_pair` identifies the exact pair read
+at an inverse entry. `inverse_perm` uses uniqueness of IDs and the wire
+length to show every physical position is read exactly once.
+
+`restored_exact` derives the full ordered response list from these
+wire pairs and inverse reads. The checker never compares this list
+against the dense reference directly. It checks the captured gate
+coefficients, response count and final scatter. `recovered_exact`
+identifies the ordered job, gate and response triples. `restored_jobs`
+and the grid permutation allow `total_eq` to transfer each token's
+sum through the physical grid. `combined_exact` applies `combine_eq` to
+conclude equality with single-process routing.
+
+Each positive EP certificate instantiates the inverse, restored-value and
+output results. Negative certificates prove rejection. Use the
+[paired verifier](parallel.md#verify-a-paired-certificate) to bind
+these results to the original byte streams and expected verdict.

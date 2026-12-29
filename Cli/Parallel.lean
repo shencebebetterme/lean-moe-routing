@@ -59,15 +59,32 @@ private def failure (t : EP.Trace) (rs : List Rank) : String := Id.run do
   if !check t.n t.width t.selected t.grid then return "slots"
   if t.observed.flatten != readings t.responses t.grid then return "observed"
   if rs != t.transport then return "transport"
-  if t.undo rs != t.ordered then return "inverse"
+  if t.undo rs != t.ordered || t.restored.length != t.work.length then return "inverse"
   if !t.consistent then return "weights"
   return "combined"
 
 private def literal [Repr α] (x : α) := (reprStr x).replace "\n" " "
 
-def replay (t : EP.Trace) (rs : List Rank) : String := Id.run do
+/-- Exact UTF-8 bytes, including whitespace. The verifier compares these and
+the whole freshly generated certificate before replaying trusted output. -/
+private def hexBytes (s : String) : String :=
+  s.toUTF8.foldl (fun acc b =>
+    (acc.push (b.toNat / 16).digitChar).push (b.toNat % 16).digitChar) ""
+
+private def fitsReplay (t : EP.Trace) (rs : List Rank) : Bool :=
+  t.world ≤ 4 && t.n * t.scores.length ≤ 64 && t.width * t.n ≤ 128 &&
+  [t.scores, t.gates, t.responses].all (fitsTable 64 64) &&
+  t.sources.length ≤ 64 && t.observed.length ≤ 4 &&
+  fitsTable 64 128 t.grid && fitsTable 64 128 t.observed.flatten &&
+  t.inverse.length ≤ 64 && [t.restored, t.weights, t.combined].all (·.length ≤ 64) &&
+  rs.length ≤ 4 && rs.all fun r => [r.dispatch, r.back].all fun e =>
+    e.input.length ≤ 64 && e.output.length ≤ 64 && e.send.length ≤ 4 && e.recv.length ≤ 4
+
+def replay (t : EP.Trace) (rs : List Rank) (raw wire : String) : String := Id.run do
   let mut lines := [
     "import Moe",
+    s!"-- model-utf8 {hexBytes raw}",
+    s!"-- transport-utf8 {hexBytes wire}",
     "open Moe Moe.EP",
     "namespace Captured",
     "set_option maxRecDepth 8192",
@@ -78,6 +95,10 @@ def replay (t : EP.Trace) (rs : List Rank) : String := Id.run do
     "#print axioms verdict"]
   if t.accept rs then
     lines := lines ++ [
+      "theorem inverse : trace.inverse.Perm (List.range (Moe.EP.Trace.wire ranks).length) :=",
+      "  Moe.EP.Trace.inverse_perm verdict",
+      "theorem restored : trace.restored = trace.work.map (Moe.EP.Trace.read trace.responses) :=",
+      "  Moe.EP.Trace.restored_exact verdict",
       "theorem outputs : trace.combined = reference (weighted trace.gates trace.responses) trace.selected :=",
       "  Moe.EP.Trace.combined_exact verdict",
       "#print axioms outputs"]
@@ -90,11 +111,10 @@ def runEP (emit : Bool) (a b : String) : IO UInt32 := do
   | .error e => IO.eprintln e; return 2
   | .ok (t, rs) =>
     if emit then
-      unless raw.utf8ByteSize + wire.utf8ByteSize ≤ 16384 && t.n * t.scores.length ≤ 64 &&
-          t.width * t.n ≤ 128 && t.world ≤ 4 do
+      unless raw.utf8ByteSize + wire.utf8ByteSize ≤ 16384 && fitsReplay t rs do
         IO.eprintln "EP replay limit exceeded"
         return 2
-      IO.print (replay t rs)
+      IO.print (replay t rs raw wire)
       return 0
     if t.accept rs then
       IO.println (Json.mkObj [("valid", true), ("combined", toJson t.combined),

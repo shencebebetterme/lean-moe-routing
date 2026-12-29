@@ -111,17 +111,21 @@ def total (xs : List Receipt) (tok : Nat) :=
 
 def scatter (t : Trace) := (List.range t.selected.length).map (total t.recovered)
 
-/-- Link recovered responses and observed weights to physical worker jobs,
-including top-k positions and multiplicity. -/
+/-- Only check the captured coefficients and the length of the response buffer.
+The values of restored responses are established via the wire and inverse. -/
 def consistent (t : Trace) : Bool :=
-  t.weights.length == t.work.length && t.restored.length == t.work.length &&
-    decide (t.recovered.Perm ((unpack t.grid).map t.receipt))
+  decide (t.weights = t.work.map (read t.gates)) && t.restored.length == t.work.length
 
 def accept (t : Trace) (rs : List Rank) : Bool :=
   t.shape && check t.n t.width t.selected t.grid &&
   decide (t.observed.flatten = readings t.responses t.grid) &&
   decide (rs = t.transport) && decide (t.undo rs = t.ordered) &&
   t.consistent && decide (t.combined = t.scatter)
+
+theorem shape_exact {t : Trace} {rs : List Rank} (h : t.accept rs = true) :
+    t.shape = true := by
+  simp only [accept, Bool.and_eq_true] at h
+  exact h.1.1.1.1.1.1
 
 theorem transport_exact {t : Trace} {rs : List Rank} (h : t.accept rs = true) :
     rs = t.transport ∧ t.undo rs = t.ordered := by
@@ -142,11 +146,179 @@ theorem slot_exact {t : Trace} {rs : List Rank} (h : t.accept rs = true) :
   simp only [accept, Bool.and_eq_true, decide_eq_true_eq] at h
   exact ⟨h.1.1.1.1.1.2, h.1.1.1.1.2⟩
 
+private theorem flatten_at {xs : List (List α)} {m l : Nat} (r : Nat)
+    (size : ∀ x ∈ xs, x.length = m) (hl : l < m) :
+    xs.flatten[r * m + l]? = xs[r]?.bind (·[l]?) := by
+  induction xs generalizing r with
+  | nil => simp
+  | cons x xs ih =>
+    have hx := size x List.mem_cons_self
+    rw [List.flatten_cons]
+    cases r with
+    | zero =>
+      rw [Nat.zero_mul, Nat.zero_add, List.getElem?_append_left (hx.symm ▸ hl)]
+      rfl
+    | succ r =>
+      rw [Nat.succ_mul, List.getElem?_append_right (by omega), List.getElem?_cons_succ,
+        show r * m + m + l - x.length = r * m + l by omega]
+      exact ih r fun y hy => size y (List.mem_cons_of_mem _ hy)
+
+/-- Bind each physical rank, local expert row and slot to the selected global
+expert and its observed response. Padding forces an absent reading. -/
+theorem worker_cell {t : Trace} {rs : List Rank} {r l offset : Nat}
+    {rows : Grid} {row : List (Option Origin)} {cell : Option Origin}
+    (h : t.accept rs = true) (hr : t.slots[r]? = some rows)
+    (hl : rows[l]? = some row) (hc : row[offset]? = some cell) :
+    let e := r * t.perRank + l
+    (t.observed[r]?.bind fun obs => obs[l]?.bind (·[offset]?)) =
+      some (cell.map fun key => lookup (t.responses[key.1]?.getD []) e) ∧
+    (∀ key, cell = some key →
+      ∃ ids, t.selected[key.1]? = some ids ∧ ids[key.2]? = some e) := by
+  have hs := shape_exact h
+  simp only [shape, Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at hs
+  have slots := hs.1.1.2
+  have readingsSize := hs.2
+  have lt : l < t.perRank := by
+    rw [← slots rows (List.mem_of_getElem? hr)]
+    exact (List.getElem?_eq_some_iff.mp hl).choose
+  have hg : t.grid[r * t.perRank + l]? = some row := by
+    rw [grid, flatten_at r slots lt, hr]
+    exact hl
+  intro e
+  constructor
+  · have ho := congrArg (fun xs => xs[e]?.bind (·[offset]?)) (slot_exact h).2
+    rw [show t.observed.flatten[e]? = _ from flatten_at r readingsSize lt] at ho
+    simpa [e, Option.bind_assoc, readings, List.getElem?_zipIdx, hg, hc] using ho
+  · intro key live
+    apply (origin_exact (slot_exact h).1).mp
+    refine List.mem_flatMap.mpr ⟨(row, e), List.mk_mem_zipIdx_iff_getElem?.mpr hg, ?_⟩
+    exact List.mem_filterMap.mpr ⟨cell, List.mem_of_getElem? hc, by simp [live]⟩
+
+/-- Source-major order, with a stable bucket per destination. -/
+def rankMajor (t : Trace) :=
+  (List.range t.world).flatMap fun s => (List.range t.world).flatMap (t.segment s)
+
+theorem rankMajor_perm {t : Trace} (h : t.shape = true) :
+    t.rankMajor.Perm t.work.zipIdx := by
+  have hn : t.work.zipIdx.Nodup :=
+    (indices_sorted _).imp fun lt eq => Nat.ne_of_lt lt (congrArg Prod.snd eq)
+  apply (List.perm_ext_iff_of_nodup _ hn).mpr
+  · rintro ⟨j, i⟩
+    simp only [rankMajor, List.mem_flatMap, List.mem_range, segment_iff,
+      List.mk_mem_zipIdx_iff_getElem?]
+    constructor
+    · exact fun ⟨_, _, _, _, hj, _⟩ => hj
+    intro hj
+    have hw := List.mem_of_getElem? hj
+    have he := route_in_range t.n t.k t.scores j hw
+    obtain ⟨_, hr, _⟩ := jobs_spec.mp hw
+    have ht := (List.getElem?_eq_some_iff.mp hr).choose
+    simp only [selected, route, List.length_map] at ht
+    simp only [shape, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, decide_eq_true_eq] at h
+    have hs : t.sources.length = t.scores.length := by grind only
+    have hp : 0 < t.perRank := by grind only
+    have hi : j.2.1 < t.sources.length := by rw [hs]; exact ht
+    exact ⟨_, h.1.1.1.2 _ (List.getElem_mem hi), _, (Nat.div_lt_iff_lt_mul hp).mpr he,
+      hj, List.getElem?_eq_getElem hi, rfl⟩
+  · apply List.pairwise_flatMap.mpr
+    constructor
+    · intro s _
+      apply List.pairwise_flatMap.mpr
+      constructor
+      · exact fun _ _ => List.Pairwise.filter _ hn
+      · apply List.pairwise_lt_range.imp
+        intro a b lt x hx y hy eq
+        subst y
+        exact Nat.ne_of_lt lt ((segment_iff.mp hx).2.2.symm.trans (segment_iff.mp hy).2.2)
+    · apply List.pairwise_lt_range.imp
+      intro a b lt x hx y hy eq
+      subst y
+      obtain ⟨_, _, e⟩ := List.mem_flatMap.mp hx
+      obtain ⟨_, _, f⟩ := List.mem_flatMap.mp hy
+      exact Nat.ne_of_lt lt (Option.some.inj
+        ((segment_iff.mp e).2.1.symm.trans (segment_iff.mp f).2.1))
+
+/-- Match the forward ID and the scalar at the same offset of the reverse
+exchange. Every router job occurs once, including jobs with equal values. -/
+theorem wire_perm {t : Trace} {rs : List Rank} (h : t.accept rs = true) :
+    (wire rs).Perm (t.work.zipIdx.map fun p => (Int.ofNat p.2, read t.responses p.1)) := by
+  rw [(transport_exact h).1]
+  suffices wire t.transport =
+      t.rankMajor.map (fun p => (Int.ofNat p.2, read t.responses p.1)) from
+    this ▸ (rankMajor_perm (shape_exact h)).map _
+  rw [wire, transport, List.flatMap_map, rankMajor, List.map_flatMap]
+  simp only [expected, List.zip_map', List.flatMap_def]
+
+theorem buffer_exact {t : Trace} {rs : List Rank} (h : t.accept rs = true) :
+    t.weights = t.work.map (read t.gates) ∧ t.restored.length = t.work.length := by
+  simp only [accept, consistent, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
+  exact h.1.2
+
+theorem inverse_length {t : Trace} {rs : List Rank} (h : t.accept rs = true) :
+    t.inverse.length = t.restored.length := by
+  simpa [undo, ordered] using congrArg List.length (transport_exact h).2
+
+/-- The recorded inverse uses every physical position exactly once. -/
+theorem inverse_perm {t : Trace} {rs : List Rank} (h : t.accept rs = true) :
+    t.inverse.Perm (List.range (wire rs).length) := by
+  have hit (i : Nat) (hi : i < t.inverse.length) :
+      ∃ v, (wire rs)[t.inverse[i]]? = some (Int.ofNat i, v) := by
+    have hv : i < t.restored.length := by rwa [← inverse_length h]
+    exact ⟨_, inverse_pair h (List.getElem?_eq_getElem hi) (List.getElem?_eq_getElem hv)⟩
+  have hn : t.inverse.Nodup := by
+    apply List.pairwise_iff_getElem.mpr
+    intro i j hi hj lt eq
+    obtain ⟨_, a⟩ := hit i hi
+    obtain ⟨_, b⟩ := hit j hj
+    rw [eq, b] at a
+    simp at a
+    omega
+  have sub : t.inverse ⊆ List.range (wire rs).length := by
+    intro p hp
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hp
+    obtain ⟨lt, rfl⟩ := List.getElem?_eq_some_iff.mp hi
+    exact List.mem_range.mpr (List.getElem?_eq_some_iff.mp (hit i lt).choose_spec).choose
+  have len : (wire rs).length = t.inverse.length := by
+    rw [(wire_perm h).length_eq, List.length_map, List.length_zipIdx, inverse_length h,
+      (buffer_exact h).2]
+  apply (List.perm_ext_iff_of_nodup hn List.nodup_range).mpr
+  intro p
+  refine ⟨fun hp => sub hp, fun hp => ?_⟩
+  apply Classical.byContradiction
+  intro miss
+  have tooMany := (List.nodup_cons.mpr ⟨miss, hn⟩).length_le_of_subset
+    (List.cons_subset.mpr ⟨hp, sub⟩)
+  simp [len] at tooMany
+  omega
+
+/-- Each unpermuted scalar comes from the response paired with *its* ID on
+the source wire. There is no check against a precomputed restored list. -/
+theorem restored_exact {t : Trace} {rs : List Rank} (h : t.accept rs = true) :
+    t.restored = t.work.map (read t.responses) := by
+  apply List.ext_getElem
+  · rw [List.length_map, (buffer_exact h).2]
+  intro i hi _
+  have hp : i < t.inverse.length := by rwa [inverse_length h]
+  have pair := inverse_pair h (List.getElem?_eq_getElem hp) (List.getElem?_eq_getElem hi)
+  have mem := (wire_perm h).mem_iff.mp (List.mem_of_getElem? pair)
+  obtain ⟨⟨j, id⟩, hj, eq⟩ := List.mem_map.mp mem
+  simp only [Prod.mk.injEq] at eq
+  rw [Int.ofNat.inj eq.1] at hj
+  obtain ⟨_, rfl⟩ := List.getElem?_eq_some_iff.mp (List.mk_mem_zipIdx_iff_getElem?.mp hj)
+  rw [List.getElem_map]
+  exact eq.2.symm
+
+theorem recovered_exact {t : Trace} {rs : List Rank} (h : t.accept rs = true) :
+    t.recovered = t.work.map t.receipt := by
+  rw [recovered, (buffer_exact h).1, restored_exact h, List.zip_map']
+  have same := List.zip_map' (l := t.work) (f := id)
+    (g := fun j => (read t.gates j, read t.responses j))
+  rw [List.map_id] at same
+  exact same
+
 theorem restored_jobs {t : Trace} {rs : List Rank} (h : t.accept rs = true) :
-    t.recovered.Perm (t.work.map t.receipt) := by
-  have g := (check_iff.mp (slot_exact h).1).2
-  simp only [accept, consistent, Bool.and_eq_true, decide_eq_true_eq] at h
-  exact h.1.2.2.trans (g.map t.receipt)
+    t.recovered.Perm (t.work.map t.receipt) :=
+  (recovered_exact h) ▸ List.Perm.refl _
 
 theorem total_eq {t : Trace} {xs : List Receipt} {tok : Nat}
     (p : xs.Perm ((unpack t.grid).map t.receipt)) :
@@ -165,9 +337,10 @@ No comparison against the dense sum is needed in the checker. -/
 theorem combined_exact {t : Trace} {rs : List Rank} (h : t.accept rs = true) :
     t.combined = reference (weighted t.gates t.responses) t.selected := by
   have g := (slot_exact h).1
-  simp only [accept, consistent, Bool.and_eq_true, decide_eq_true_eq] at h
+  have receipts := (restored_jobs h).trans ((check_iff.mp g).2.symm.map t.receipt)
+  simp only [accept, Bool.and_eq_true, decide_eq_true_eq] at h
   rw [h.2, ← combine_eq g]
-  exact List.map_congr_left fun _ _ => total_eq h.1.2.2
+  exact List.map_congr_left fun _ _ => total_eq receipts
 
 end Trace
 end Moe.EP

@@ -65,18 +65,38 @@ alone accepts that exchange. Its order disagrees with the router.
 .lake/build/bin/moe --ep examples/ep.json examples/ep-transport.json
 .lake/build/bin/moe --ep examples/ep.json examples/ep-transport-bad.json
 .lake/build/bin/moe --emit-lean --ep examples/ep.json examples/ep-transport.json > /tmp/EP.lean
-lake env lean -DwarningAsError=true /tmp/EP.lean
+python3 scripts/verify_ep.py examples/ep.json examples/ep-transport.json /tmp/EP.lean --expect accept
 ```
 
-[Reproduce all 13 PyTorch comparisons](docs/parallel.md) or run
-`scripts/check.sh` without PyTorch for the recorded cases, 21 mutations
-and kernel replay. The [proof](Moe/Parallel.lean) links source ranks,
-global and local expert IDs, padded worker rows, two AllToAll calls,
-inverse indices and observed weights to a dense single-process sum.
-This L5 result applies to the documented integer trace contract. It
-assumes trusted dense tables, faithful recording and no machine overflow.
-The example communicates job IDs with replicated inputs. It does not verify
-the network, floating-point reductions or a production MoE runtime.
+A second [Gloo capture](examples/ep-equal.json) returns 2 for every job.
+Swapping two entries in rank 0's actual inverse leaves all wire values
+and final outputs unchanged. The checker detects the wrong job IDs.
+
+```sh
+.lake/build/bin/moe --ep examples/ep-equal-bad.json examples/ep-equal-transport.json  # exit 1, inverse
+```
+
+[Reproduce the PyTorch comparisons](docs/parallel.md) with
+`PYTHON=.venv/bin/python scripts/check.sh --gloo` after installing
+[the CPU packages](requirements-torch.txt). The suite checks 15 good
+batches and one injected inverse fault, then replays all 16 certificates.
+Run `scripts/check.sh` for the offline regressions without PyTorch.
+
+The [proof](Moe/Parallel.lean) establishes that each job occurs once on
+the wire and that the recorded inverse is a permutation. It derives
+the restored values from job IDs and return buffers, then proves equality
+with the dense weighted sum. For small paired traces, the L5 verification
+command above checks both original byte streams, the expected verdict
+and independently decoded Lean literals. It replays locally generated
+proofs only. Even a trailing newline changes the binding. See the
+[verification contract](docs/parallel.md#verify-a-paired-certificate)
+for exit codes and replay limits.
+
+The model assumes trusted dense tables, faithful recording and no machine
+overflow. The example sends job IDs with replicated inputs. The proof
+does not verify the network, floating-point reductions or a production
+runtime. Swapping identical scalar payloads without changing any recorded
+ID or index is unobservable.
 
 ## Replay an input in the kernel
 

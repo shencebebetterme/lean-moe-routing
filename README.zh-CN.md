@@ -58,15 +58,31 @@ lake build
 .lake/build/bin/moe --ep examples/ep.json examples/ep-transport.json
 .lake/build/bin/moe --ep examples/ep.json examples/ep-transport-bad.json
 .lake/build/bin/moe --emit-lean --ep examples/ep.json examples/ep-transport.json > /tmp/EP.lean
-lake env lean -DwarningAsError=true /tmp/EP.lean
+python3 scripts/verify_ep.py examples/ep.json examples/ep-transport.json /tmp/EP.lean --expect accept
 ```
 
-[格式和复现步骤](docs/parallel.md)包含 13 组双进程 PyTorch 差分测试。
-无需安装 PyTorch 即可用 `scripts/check.sh` 验证记录、21 个变异样例和正反例内核证书。
-[Lean 定理](Moe/Parallel.lean)核对来源进程、全局与局部专家编号、带空槽的任务表、
-两次 AllToAll、逆置换与实测权重，并证明合并结果等于单机稠密计算。
-L5 结论限于该整数记录模型，假设稠密参考表可信、采集忠实且机器运算不溢出。
+另一组 [Gloo 记录](examples/ep-equal.json)中，所有专家都返回 2。
+在进程 0 实际执行恢复之前交换两个逆置换位置，通信记录和最终输出仍完全相同。
+检查器根据任务编号识别出这次错位。
+
+```sh
+.lake/build/bin/moe --ep examples/ep-equal-bad.json examples/ep-equal-transport.json  # 退出码 1，inverse
+```
+
+安装 [PyTorch CPU 依赖](requirements-torch.txt)后执行
+`PYTHON=.venv/bin/python scripts/check.sh --gloo`，即可[复现差分测试](docs/parallel.md)。
+15 组正常批次和 1 组注入故障的记录均逐份重放证书。离线回归只需 `scripts/check.sh`。
+
+[Lean 证明](Moe/Parallel.lean)把每个物理槽关联到全局专家及观测值，证明每项任务恰好传输一次、
+逆置换覆盖每个物理位置，再从通信编号与返回缓冲区推导恢复值和稠密加权和。
+小规模双文件记录的 L5 验证需运行上面的 `verify_ep.py`。它核对两份原始字节、指定判定和
+独立解码的 Lean 字面量，仅重放本地重新生成的证明。追加一个换行也会导致证书错配。
+`--expect accept` 复验接受，`--expect reject` 复验拒绝。复验成功退出码为 0，
+证书或判定错配为 1，格式、读写、工具或重放错误为 2。详见[限制](docs/parallel.md#verify-a-paired-certificate)。
+
+模型信任稠密参考表、采集过程与外部解析，假设机器整数运算不溢出。
 样例在各进程复制输入，仅传输任务编号与标量输出。网络实现、浮点归约和生产运行时不在证明范围内。
+如果仅交换两个完全相同的标量，所有记录中的编号和索引均不变，则无法观测这次交换。
 
 ## 用 Lean 内核复核自己的记录
 
