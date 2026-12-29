@@ -1,0 +1,16 @@
+name = "lean-moe"
+version = "0.1.0"
+defaultTargets = ["Moe", "moe"]
+
+[leanOptions]
+warningAsError = true
+
+[[lean_lib]]
+name = "Moe"
+
+[[lean_lib]]
+name = "Cli"
+
+[[lean_exe]]
+name = "moe"
+root = "Main"

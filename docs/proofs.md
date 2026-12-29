@@ -1,0 +1,102 @@
+# What the kernel checks
+
+Only the score bounds, capacity and typed lists occur in the theorems.
+Proofs use Lean's standard library. The CLI credits no proof to a solver,
+native executable or recorded backend result.
+
+## 1. A total ranking and sharp margins
+
+[Ranking.lean](../Moe/Ranking.lean) defines a total preorder by descending
+score, then ascending expert ID. `arrange_sorted` and `arrange_perm`
+prove sortedness and preservation of the input multiset. The kernel
+evaluates a structurally recursive insertion sort on small literals.
+`arrange_eq_fast` proves equality to Lean's merge sort and lets the
+compiler use it. `top_nodup`, `top_length` and `top_bound` prove that the
+first K assignments give distinct in-range expert IDs with the desired size
+when K ≤ E.
+
+`perm_iff` splits the ranked list into selected and excluded sets. A new
+ranking preserves the selected set if and only if all old selected IDs
+still precede every excluded ID. [Margin.lean](../Moe/Margin.lean) proves
+`robust_iff_adverse` by simultaneously depressing selected scores by ε
+and raising excluded scores by ε. This adverse perturbation preserves
+the order within each group. It suffices to test their shared boundary.
+
+Let the last selected ID be i, the first excluded ID j and the gap d.
+The first failing radius is ⌊d/2⌋ + 1 when i < j and ⌈d/2⌉ when i > j.
+The difference accounts for who wins at equality. `stable_iff` proves
+the Boolean test equivalent to universal set stability. `unstable_witness`
+gives a constructive counterexample. If K = E there is no boundary, so
+the selected set is stable for any ε. A selected pair can still change
+order. Slot-specific gate coefficients would require a stronger contract.
+
+## 2. Source identity and capacity
+
+[Dispatch.lean](../Moe/Dispatch.lean) enumerates source jobs in token and
+rank order. `jobs_spec` characterizes membership by indexed reads and
+`jobs_ordered` proves strict order. `unpad_block` returns exactly the
+filtered source sequence. `unpack_perm` proves the decoded canonical
+dispatch is a permutation of the source jobs for any in-range selection.
+
+The checker admits arbitrary worker order subject to two conditions.
+The physical array has exactly E rows each of length C, and its decoded
+live jobs are a permutation of all source jobs. The decoding step recovers
+the expert from its physical row. `origin_exact` and `no_duplicate_origin`
+force every origin to appear once at the expected expert.
+`check_fits` in [Capacity.lean](../Moe/Capacity.lean) proves every accepted
+grid bounds every expert load by C. `feasible` gives the converse using
+canonical packing. Oversized groups are never truncated.
+
+## 3. Exact minimum capacity under perturbation
+
+[RobustCapacity.lean](../Moe/RobustCapacity.lean) first proves
+`mem_iff_rank`. An expert enters the top K exactly when fewer than K
+experts precede it. Fix one target expert e. Raise its score by ε and
+lower all other scores by ε. If the target is selected in any admissible
+row, it remains selected under this perturbation (`favor_max`).
+Applying this change to every row at once yields an admissible batch
+that realizes the upper bound for e.
+
+- `peak_load_le` bounds e's load in every nearby batch.
+- `peak_load_attained` exhibits e's exact load in its stress batch.
+- `robust_capacity_iff` combines the two with the dispatch theorem.
+
+For any C and K ≤ E the result has this precise form.
+
+```lean
+robustCapacity n k ε xs ≤ cap ↔
+  ∀ ys, Nearby n ε xs ys → ∃ g, check n cap (route n k ys) g = true
+```
+
+The width is chosen once. The dispatch may adapt to the actual scores.
+A different perturbation may be needed for each maximally loaded expert.
+Neither averaging nor adding these componentwise maxima yields the
+minimum common width in general.
+
+## 4. Observations and exact outputs
+
+[Combine.lean](../Moe/Combine.lean) derives `select_back`, a per-token
+permutation theorem, from the global physical grid. `combine_eq` proves
+that for every fixed integer contribution function of token and expert,
+summing over the live physical jobs gives exactly the dense reference sum.
+`stable_sum` covers score perturbations when the selected set is robust
+and the contribution function stays fixed.
+
+[Trace.lean](../Moe/Trace.lean) binds optional physical readings and claimed
+outputs to the same trace. `readings_cell` specifies one live response.
+`verify_iff` uses the logical dense sum to characterize the implementation's
+physical sum check. `accept_exact` connects accepted recorded outputs to
+that reference. `flags_iff` quantifies the set-stability guarantee over
+all token rows.
+
+## 5. Rechecking an exported theorem
+
+[Cli/Proof.lean](../Cli/Proof.lean) prints decoded literals and instantiates
+the theorems with kernel reduction. The proof does not read external files.
+In particular, a checked file establishes facts about the literals it
+contains. The input bytes, parsing, trace recording and user-supplied
+weight tables remain separate trust boundaries. [tests/Audit.lean](../tests/Audit.lean)
+visits the imported project modules, including private and generated
+theorems, and only permits `propext`, `Classical.choice` and `Quot.sound`
+as axiom dependencies. The suite also replays the built library and CLI
+with `leanchecker`.

@@ -1,0 +1,91 @@
+# Lean MoE
+
+[English](README.md) · [输入格式](docs/trace.md) · [定理索引](docs/proofs.md)
+
+**路由分数最多偏移 1 个单位时，每个专家要预留几个槽位？**
+这个 Lean 4 项目从整数分数计算 Top-K，核对专家分发表，再按词元合并结果。
+它还证明在指定误差范围内足以处理所有批次的最小统一容量。
+容量不足时，程序给出一次具体的溢出见证。
+
+## 两个分差相同的词元，稳定性却不同
+
+使用 Elan 安装 Lean 4.35.0。证明只依赖工具链自带的库。
+
+```sh
+lake build
+.lake/build/bin/moe examples/tie.json
+```
+
+每个词元从两个专家中选一个。分数高的在前，平分时专家编号小的在前，
+与 [ONNX TopK](https://onnx.ai/onnx/operators/onnx__TopK.html) 取最大值并按序输出的约定一致。
+
+| 词元 | 分数 | 入选专家 | 能改变入选集合的最小整数扰动上限 |
+|---:|---|---:|---:|
+| 0 | [2, 0] | 0 | 2 |
+| 1 | [0, 2] | 1 | 1 |
+
+原始负载为 `[1,1]`，每个专家一个槽位刚好够用。允许每项分数独立变化 ±1 后，
+分数可能变成 `[[3,-1],[1,1]]`。第二行打平，两个词元都选专家 0。
+同一次检查中，`valid=true` 说明当前分发有效，`robustFits=false` 表示现有容量
+无法覆盖全部允许的变化。最小统一容量 `robustCapacity` 是 2，见证记录在 `stress` 中。
+[容量定理](Moe/RobustCapacity.lean) 允许所有词元和专家的分数同时变化。
+
+## 计数相同，来源还对吗？
+
+```sh
+.lake/build/bin/moe examples/dispatch.json
+.lake/build/bin/moe examples/reordered.json
+.lake/build/bin/moe examples/duplicate.json  # 预期退出码 1
+```
+
+物理表的每行属于一个专家。槽位中记录 `[词元编号,入选名次]`，均从 0 开始。
+前两份样本的物理顺序和填充位置不同，合并结果同为 `[15,49,22]`。
+第三份样本中，专家 0 重复拿到来源 `[0,0]`，漏掉 `[2,0]`。
+每个专家的任务数仍为 `[2,3,1]`，程序会拒绝专家 0 的第 2 号槽位。
+
+也可以省略文件路径，从标准输入逐行读取 JSON。接受时退出码为 0，
+当前容量不足或记录不匹配时为 1，输入格式、文件读写或用法错误时为 2。
+批量输入返回最高退出码。详见[字段和限制](docs/trace.md)。
+
+## 用 Lean 内核复核自己的记录
+
+```sh
+.lake/build/bin/moe --emit-lean examples/onnx.json > /tmp/MoeReplay.lean
+lake env lean -DwarningAsError=true /tmp/MoeReplay.lean
+```
+
+生成文件内含解码后的数据、当前和最坏负载、稳定性标志、容量定理和检查结论。
+对通过的样例，还会证明任意固定的词元与专家整数贡献在重排后合并结果不变。
+被拒绝的样例也能生成证明，结论为检查失败。复核时请同时查看结论和输入字面量。
+
+## 本地验证
+
+```sh
+scripts/check.sh
+```
+
+默认检查使用 Lean 和 Python 3.10 以上版本，包含公理依赖审计、`leanchecker`
+重放和[具体实例](tests/Examples.lean)。另用 Python 穷举 242,118 行扰动分数、
+6,561 个完整批次，对照 200 个带权分发和重排记录。测试还会复核五份
+示例证书，确认篡改分数后指定证明会失败。
+
+### ONNX Runtime CPU 对照
+
+```sh
+python3.13 -m venv .venv
+.venv/bin/python -m pip install --only-binary=:all: -r requirements-ort.txt
+PYTHON=.venv/bin/python scripts/check.sh --ort
+```
+
+[可选脚本](scripts/ort.py)构建一个六维输入、线性路由、带偏置标量专家的合成 ONNX 图，
+分别开启和关闭优化，运行 TopK、GatherElements、门控整数乘法和 ReduceSum。
+NumPy 按专家分组、倒序、插入空槽，只计算入选的专家，再按来源合并。
+本机固定版本的 40 组记录共 650 个词元、2,470 个任务，均与 Lean 检查结果一致。
+[第一份记录](examples/onnx.json) 的合并结果为 `[38,88,76]`。无需下载模型和数据集。
+
+## 证明边界
+
+模型从整数分数和已解码的列表开始，容量不足则拒绝，不丢弃或改派任务。
+最坏负载按每个分数可独立扰动计算，若误差之间存在相关性，实际所需容量可能更小。
+输入的门控系数和专家响应按词元、专家索引。合并等价定理要求贡献固定并采用精确整数运算。
+Softmax、浮点归约、JSON 解析、物理访存、运行时执行和记录来源仍需单独确认。

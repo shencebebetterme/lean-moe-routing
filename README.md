@@ -1,0 +1,111 @@
+# Lean MoE
+
+[中文](README.zh-CN.md) · [Trace format](docs/trace.md) · [Proof map](docs/proofs.md)
+
+**How much space does each expert need when router scores can move by one
+tick?** Run an exact top-k router, validate an expert-major dispatch and
+recombine its outputs. Lean 4 proves the smallest common row capacity that
+can serve every batch in a specified integer error box. The checker emits
+an overflowing batch when that capacity is unavailable.
+
+## Two equal gaps, two different answers
+
+Install Lean 4.35.0 with Elan. The project has no external Lean dependencies.
+
+```sh
+lake build
+.lake/build/bin/moe examples/tie.json
+```
+
+Two tokens each select one of two experts. Higher scores win and the
+smaller expert ID wins ties, matching [ONNX TopK](https://onnx.ai/onnx/operators/onnx__TopK.html)
+with largest and sorted enabled.
+
+| Token | Scores | Selected | First error budget that can flip the set |
+|---:|---|---:|---:|
+| 0 | [2, 0] | 0 | 2 |
+| 1 | [0, 2] | 1 | 1 |
+
+The original loads are `[1, 1]`, so a grid with one slot per expert works.
+At error budget 1 the scores can become `[[3,-1],[1,1]]`. Both tokens now
+select expert 0. The same run returns `valid=true`, `robustFits=false` and
+`robustCapacity=2`. Its `stress` object records a witness that needs both slots.
+[The theorem](Moe/RobustCapacity.lean) covers every permitted score change,
+including simultaneous changes to all tokens and experts.
+
+## Check a dispatch with padding
+
+```sh
+.lake/build/bin/moe examples/dispatch.json
+.lake/build/bin/moe examples/reordered.json
+.lake/build/bin/moe examples/duplicate.json  # expected exit 1
+```
+
+Rows belong to experts. Each live slot stores `[token, rank]` with zero-based
+indices. The first two examples have identical exact outputs `[15,49,22]`
+despite worker reordering and padding holes. The third gives expert 0 a
+second copy of origin `[0,0]` and loses `[2,0]`. The counts stay `[2,3,1]`.
+The checker rejects physical slot 2 of expert 0.
+
+Provide a file, or stream one request per line on stdin. Exit 0 means
+accepted, 1 means a rejected trace or insufficient current capacity, and
+2 means a malformed request, I/O or usage error. A stream returns the
+highest status. See [the format guide](docs/trace.md) for input fields,
+limits, interpretation and a compact JSON example.
+
+## Replay an input in the kernel
+
+```sh
+.lake/build/bin/moe --emit-lean examples/onnx.json > /tmp/MoeReplay.lean
+lake env lean -DwarningAsError=true /tmp/MoeReplay.lean
+```
+
+The generated Lean file contains the decoded literals, current and worst
+loads, stability flags, both capacity theorems and the dispatch verdict. For
+an accepted trace it also proves exact recombination for **any** fixed
+integer contribution per token and expert. A rejected trace gets a negative
+proof. Always read the verdict and check the literals against the intended
+input. The generator can emit a valid proof of rejection.
+
+## Verify locally
+
+```sh
+scripts/check.sh
+```
+
+The default suite uses Lean and Python 3.10+. It audits theorem dependencies,
+runs `leanchecker`, checks [concrete lemmas](tests/Examples.lean), compares
+242,118 perturbed score rows and 6,561 complete batches with Python enumeration,
+and checks 200 weighted plans and reordered traces. It rejects altered and
+malformed inputs, replays all five example certificates and checks that an
+edited score breaks the expected proof.
+
+### ONNX Runtime CPU comparison
+
+```sh
+python3.13 -m venv .venv
+.venv/bin/python -m pip install --only-binary=:all: -r requirements-ort.txt
+PYTHON=.venv/bin/python scripts/check.sh --ort
+```
+
+The optional [test](scripts/ort.py) constructs a small ONNX graph with a
+six-feature linear router and biased scalar experts. It runs TopK,
+GatherElements, integer gate multiplication and ReduceSum with CPU graph
+optimizations off and on. NumPy groups tokens by expert, reverses local
+order, inserts padding, evaluates the sparse batches, then scatters the
+outputs. The Lean CLI checks each captured trace. In the pinned setup all
+40 traces agreed across 650 tokens and 2,470 active jobs. The first
+[fixture](examples/onnx.json) has selected IDs `[[0,1],[3,2],[3,1]]` and
+combined outputs `[38,88,76]`. No model or dataset download is needed.
+
+## Scope
+
+Proofs start at integer scores and typed lists. The router has no token
+dropping, capacity rerouting, grouped constraints or stochastic noise.
+The perturbation budget bounds the score errors independently. Correlated
+errors may require less capacity. Expert outputs and gate coefficients are
+supplied in dense token-by-expert tables. Equal routing decisions ensure an
+equal exact sum only when those contributions remain fixed. Softmax,
+floating-point accumulation, parsing, memory transfers, provider execution
+and the provenance of captured bytes remain outside the proof. The
+[proof map](docs/proofs.md) gives precise assumptions and theorem names.
