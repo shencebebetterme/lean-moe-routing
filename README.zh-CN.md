@@ -1,11 +1,17 @@
 # Lean MoE Routing · 混合专家路由
 
-[English](README.md) · [输入格式](docs/trace.md) · [定理索引](docs/proofs.md) · [Lean 项目目录](https://github.com/shencebebetterme/lean-portfolio/blob/main/README.zh-CN.md)
+[English](README.md) · [输入格式](docs/trace.md) · [定理索引](docs/proofs.md) · [LeanFactory](https://github.com/shencebebetterme/LeanFactory/blob/main/README.zh-CN.md)
 
-**路由分数最多偏移 1 个单位时，每个专家要预留几个槽位？**
-这个 Lean 4 项目从整数分数计算 Top-K，核对专家分发表，再按词元合并结果。
-它还证明在指定误差范围内足以处理所有批次的最小统一容量。
-容量不足时，程序给出一次具体的溢出见证。
+用 Lean 4 核验 Top-K 路由、专家容量、跨进程分发与加权合并。检查器跟踪 Gloo 记录中的词元与专家配对，核对填充和置换。在给定整数分数误差范围内，可求最小安全统一容量，并在容量不足时给出溢出批次。
+
+[复验命令与证明](https://github.com/shencebebetterme/LeanFactory/blob/main/PROJECTS.md#lean-moe-routing)
+
+## 证明边界
+
+模型从整数分数和已解码的列表开始，容量不足则拒绝，不丢弃或改派任务。
+最坏负载按每个分数可独立扰动计算，若误差之间存在相关性，实际所需容量可能更小。
+输入的门控系数和专家响应按词元、专家索引。合并等价定理要求贡献固定并采用精确整数运算。
+Softmax、浮点归约、JSON 解析、物理访存、运行时执行和记录来源仍需单独确认。
 
 ## 两个分差相同的词元，稳定性却不同
 
@@ -119,10 +125,3 @@ PYTHON=.venv/bin/python scripts/check.sh --ort
 NumPy 按专家分组、倒序、插入空槽，只计算入选的专家，再按来源合并。
 本机固定版本的 40 组记录共 650 个词元、2,470 个任务，均与 Lean 检查结果一致。
 [第一份记录](examples/onnx.json) 的合并结果为 `[38,88,76]`。无需下载模型和数据集。
-
-## 证明边界
-
-模型从整数分数和已解码的列表开始，容量不足则拒绝，不丢弃或改派任务。
-最坏负载按每个分数可独立扰动计算，若误差之间存在相关性，实际所需容量可能更小。
-输入的门控系数和专家响应按词元、专家索引。合并等价定理要求贡献固定并采用精确整数运算。
-Softmax、浮点归约、JSON 解析、物理访存、运行时执行和记录来源仍需单独确认。

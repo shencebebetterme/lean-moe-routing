@@ -1,12 +1,22 @@
 # Lean MoE Routing
 
-[中文](README.zh-CN.md) · [Trace format](docs/trace.md) · [Proof map](docs/proofs.md) · [Lean Portfolio](https://github.com/shencebebetterme/lean-portfolio)
+[中文](README.zh-CN.md) · [Trace format](docs/trace.md) · [Proof map](docs/proofs.md) · [LeanFactory](https://github.com/shencebebetterme/LeanFactory)
 
-**How much space does each expert need when router scores can move by one
-tick?** Run an exact top-k router, validate an expert-major dispatch and
-recombine its outputs. Lean 4 proves the smallest common row capacity that
-can serve every batch in a specified integer error box. The checker emits
-an overflowing batch when that capacity is unavailable.
+Verify top-k routing, expert capacity, dispatch and weighted recombination in Lean 4. The checker follows token–expert pairs across Gloo ranks, including padding and permutations. For bounded integer score errors it computes the minimum safe uniform capacity or exhibits an overflowing batch.
+
+[Replay a proof](https://github.com/shencebebetterme/LeanFactory/blob/main/PROJECTS.md#lean-moe-routing)
+
+## Scope
+
+Proofs start at integer scores and typed lists. The router has no token
+dropping, capacity rerouting, grouped constraints or stochastic noise.
+The perturbation budget bounds the score errors independently. Correlated
+errors may require less capacity. Expert outputs and gate coefficients are
+supplied in dense token-by-expert tables. Equal routing decisions ensure an
+equal exact sum only when those contributions remain fixed. Softmax,
+floating-point accumulation, parsing, memory transfers, provider execution
+and the provenance of captured bytes remain outside the proof. The
+[proof map](docs/proofs.md) gives precise assumptions and theorem names.
 
 ## Two equal gaps, two different answers
 
@@ -142,15 +152,3 @@ outputs. The Lean CLI checks each captured trace. In the pinned setup all
 40 traces agreed across 650 tokens and 2,470 active jobs. The first
 [fixture](examples/onnx.json) has selected IDs `[[0,1],[3,2],[3,1]]` and
 combined outputs `[38,88,76]`. No model or dataset download is needed.
-
-## Scope
-
-Proofs start at integer scores and typed lists. The router has no token
-dropping, capacity rerouting, grouped constraints or stochastic noise.
-The perturbation budget bounds the score errors independently. Correlated
-errors may require less capacity. Expert outputs and gate coefficients are
-supplied in dense token-by-expert tables. Equal routing decisions ensure an
-equal exact sum only when those contributions remain fixed. Softmax,
-floating-point accumulation, parsing, memory transfers, provider execution
-and the provenance of captured bytes remain outside the proof. The
-[proof map](docs/proofs.md) gives precise assumptions and theorem names.
