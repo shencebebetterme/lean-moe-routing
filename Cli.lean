@@ -65,6 +65,9 @@ private def optional [FromJson α] (j : Json) (field : String) : Except String (
   if (j.getObjVal? field).isOk then return some (← read j field)
   return none
 
+def fitsTable {α : Type} (rows cells : Nat) (xs : List (List α)) : Bool :=
+  xs.length ≤ rows && xs.foldl (fun n xs => n + xs.length) 0 ≤ cells
+
 def decode (raw : String) : Except String Request := do
   let j ← parse raw
   let scores : Matrix ← read j "scores"
@@ -84,11 +87,13 @@ def decode (raw : String) : Except String Request := do
   if mode == "plan" && provided.isSome then throw "plan cannot take packed"
   if mode == "check" && provided.isNone then throw "check requires packed"
   if let some g := provided then
-    if g.length > 256 || g.flatten.length > 16384 then throw "packed exceeds size limit"
+    unless fitsTable 256 16384 g do throw "packed exceeds size limit"
   let gates : Option Matrix ← optional j "gates"
   let res : Option Matrix ← optional j "responses"
   let obs : Option Observed ← optional j "observed"
   let claimed : Option (List Int) ← optional j "combined"
+  unless fitsTable 256 16384 (obs.getD []) do throw "observed exceeds size limit"
+  if (claimed.getD []).length > 256 then throw "combined exceeds size limit"
   if mode == "plan" && (obs.isSome || claimed.isSome) then
     throw "use check for recorded observations"
   let values ← match gates, res with

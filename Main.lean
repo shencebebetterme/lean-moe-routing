@@ -26,9 +26,8 @@ private def run : List String → IO UInt32
     match decode (← IO.FS.readFile path) with
     | .error e => IO.eprintln e; return 2
     | .ok req =>
-      if req.n * req.scores.length > 64 || req.n * req.cap > 128 ||
-          (req.provided.getD []).flatten.length > 128 then
-        IO.eprintln "certificates are limited to 64 score entries and 128 physical slots"
+      unless req.fitsReplay do
+        IO.eprintln "certificate limit exceeded (64 scores or outputs, 128 rows or slots per physical table)"
         return 2
       IO.print (certificate req)
       return 0

@@ -10,6 +10,12 @@ file names, user strings nor diagnostic text become Lean source code.
 namespace Moe.Cli
 private def literal [Repr α] (x : α) : String := (reprStr x).replace "\n" " "
 
+/-- Bound all supplied literals, including ill-shaped claims on rejected traces. -/
+def Request.fitsReplay (r : Request) : Bool :=
+  r.n * r.scores.length ≤ 64 && r.n * r.cap ≤ 128 &&
+  fitsTable 128 128 (r.provided.getD []) &&
+  fitsTable 128 128 ((r.values.bind Data.observed).getD []) &&
+  ((r.values.bind Data.claimed).getD []).length ≤ 64
 
 def certificate (r : Request) : String := Id.run do
   let need := required r.n (jobs r.ys)

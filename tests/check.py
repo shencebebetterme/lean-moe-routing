@@ -7,7 +7,6 @@ import random
 import subprocess
 import tempfile
 from collections import Counter
-from copy import deepcopy
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -196,6 +195,11 @@ def negatives():
         ]
     ] + ['null', '{', '{"k":1,"scores":[[2]],"k":2,"capacity":1}',
          '{"k":1,"scores":[[1e5]],"capacity":1}']
+    malformed.extend([
+        dict(source(), observed=[[]] * 257),
+        dict(source(), observed=[[None] * 16385]),
+        dict(source(), combined=[1] * 257),
+    ])
     mixed = [base, dict(base, capacity=0)] + malformed + [base]
     out = run(mixed, 2)
     assert out[0]["valid"] and out[-1]["valid"] and not out[1]["valid"]
@@ -222,7 +226,15 @@ def replay():
                 assert doc != changed
                 proof.write_text(changed)
                 bad = subprocess.run(lean, capture_output=True, text=True, cwd=ROOT)
-                assert bad.returncode != 0 and "false" in bad.stdout, bad
+                assert bad.returncode != 0 and "selected = [[0], [1]]\nis false" in bad.stdout, bad
+        p = json.loads((ROOT / "examples/reordered.json").read_text())
+        request = Path(tmp) / "Oversized.json"
+        for claim in [{"observed": [[]] * 129}, {"observed": [[None] * 129]},
+                      {"combined": [0] * 65}, {"packed": [[]] * 129},
+                      {"packed": [[None] * 129]}, {"capacity": 129}]:
+            request.write_text(json.dumps({**p, **claim}))
+            large = subprocess.run([EXE, "--emit-lean", request], capture_output=True, text=True)
+            assert large.returncode == 2 and not large.stdout and "limit" in large.stderr
         print(f"Replayed {count} certificates. The altered selection proof failed as expected.")
 
 

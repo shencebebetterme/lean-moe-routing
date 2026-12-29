@@ -81,7 +81,9 @@ remaining claims.
 Designed for small local inputs. Each record is at most 2 MiB. JSON keys
 are unique, with no escapes, extra fields or nested objects. There are at
 most 96 decimal digits per number, 256 tokens, 128 experts, 4,096
-active slots and 16,384 physical slots. Integer results use Lean's `Int`,
+active slots and 16,384 physical slots. Even ill-shaped traces are limited
+to 256 rows per physical table, 16,384 cells per physical table and 256
+claimed token outputs. Integer results use Lean's `Int`,
 so preserve all digits when decoding large JSON numbers downstream.
 
 | Exit | Meaning |
@@ -93,8 +95,9 @@ so preserve all digits when decoding large JSON numbers downstream.
 The CLI consumes one full JSON object when a path is provided, or one
 object per nonblank input line otherwise. It continues a stream after an
 invalid record. The optional `--emit-lean INPUT` form supports one file with
-at most 64 score cells and 128 physical slots. It uses a separate output
-mode, so a generated certificate may prove a rejection.
+at most 64 score cells, 64 claimed outputs and 128 physical slots. Both
+`packed` and `observed` are limited to 128 rows and 128 cells each. The
+separate output mode lets a generated certificate prove a rejection.
 
 ## Reproduce a runtime observation
 
