@@ -100,3 +100,17 @@ visits the imported project modules, including private and generated
 theorems, and only permits `propext`, `Classical.choice` and `Quot.sound`
 as axiom dependencies. The suite also replays the built library and CLI
 with `leanchecker`.
+
+## 6. Expert parallelism
+
+[Parallel.lean](../Moe/Parallel.lean) uses the [paired EP format](parallel.md).
+Within `Moe.EP.Trace`, `segment_iff` and `expert_address` identify peer
+membership and the global expert reconstructed from a local row.
+`transport_exact` fixes both exchanges and the inverse. `inverse_pair`
+recovers the original job ID and value at any restored position with
+an inverse entry. `slot_exact` connects the worker grid to the original
+dispatch theorem. `restored_jobs` proves multiset equality including
+job identities, weights and returned scalars. `total_eq` transfers a sum
+over those receipts through the physical grid. `combined_exact` uses
+`combine_eq` to conclude equality with single-process routing. The
+checker compares the claimed outputs only to a scatter of restored values.

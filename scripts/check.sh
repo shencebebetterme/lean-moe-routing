@@ -9,8 +9,9 @@ export LEAN_NUM_THREADS="${LEAN_NUM_THREADS:-4}"
 lake --wfail build
 lake env lean -DwarningAsError=true tests/Audit.lean
 lake env lean -DwarningAsError=true tests/Examples.lean
-lake env leanchecker Moe Cli Cli.Proof Main
+lake env leanchecker Moe Cli Cli.Proof Cli.Parallel Main
 "${PYTHON:-python3}" tests/check.py
+"${PYTHON:-python3}" tests/parallel.py
 if [[ ${1:-} == "--ort" ]]; then
     tmp=$(mktemp -d)
     trap 'rm -f "$tmp/onnx.json"; rmdir "$tmp"' EXIT

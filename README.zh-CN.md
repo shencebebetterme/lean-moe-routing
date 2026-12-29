@@ -47,6 +47,27 @@ lake build
 当前容量不足或记录不匹配时为 1，输入格式、文件读写或用法错误时为 2。
 批量输入返回最高退出码。详见[字段和限制](docs/trace.md)。
 
+## 两个进程收发一致，仍可能派错任务
+
+两个 CPU Gloo 进程按 [3,1] 和 [0,4] 分片发送八个任务编号，再反向返回专家输出。
+第一条命令得到 `[-16,18,-11,-18]`。第二条命令使用的反例在收发两端同时交换
+两个编号，[通信检查](https://github.com/shencebebetterme/lean-collectives)
+仍通过，但任务顺序与路由约定不符，MoE 检查以 1 退出。
+
+```sh
+.lake/build/bin/moe --ep examples/ep.json examples/ep-transport.json
+.lake/build/bin/moe --ep examples/ep.json examples/ep-transport-bad.json
+.lake/build/bin/moe --emit-lean --ep examples/ep.json examples/ep-transport.json > /tmp/EP.lean
+lake env lean -DwarningAsError=true /tmp/EP.lean
+```
+
+[格式和复现步骤](docs/parallel.md)包含 13 组双进程 PyTorch 差分测试。
+无需安装 PyTorch 即可用 `scripts/check.sh` 验证记录、21 个变异样例和正反例内核证书。
+[Lean 定理](Moe/Parallel.lean)核对来源进程、全局与局部专家编号、带空槽的任务表、
+两次 AllToAll、逆置换与实测权重，并证明合并结果等于单机稠密计算。
+L5 结论限于该整数记录模型，假设稠密参考表可信、采集忠实且机器运算不溢出。
+样例在各进程复制输入，仅传输任务编号与标量输出。网络实现、浮点归约和生产运行时不在证明范围内。
+
 ## 用 Lean 内核复核自己的记录
 
 ```sh

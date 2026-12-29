@@ -1,10 +1,12 @@
 import Cli.Proof
+import Cli.Parallel
 
 open Lean Moe.Cli
 
 private def usage : String :=
   "moe [INPUT.json]           plan or check a dispatch (JSON lines on stdin)\n" ++
   "moe --emit-lean INPUT.json   print a small replayable certificate\n" ++
+  "moe [--emit-lean] --ep MODEL.json TRANSPORT.json   check or replay expert parallelism\n" ++
   "exit 0 accepted, 1 rejected, 2 malformed input, usage or I/O error"
 
 private def bad (message : String) : Json := Json.mkObj [
@@ -22,6 +24,8 @@ private def runReport (raw : String) : IO UInt32 := do
 
 private def run : List String → IO UInt32
   | ["--help"] => do IO.println usage; return 0
+  | ["--ep", model, wire] => Parallel.runEP false model wire
+  | ["--emit-lean", "--ep", model, wire] => Parallel.runEP true model wire
   | ["--emit-lean", path] => do
     match decode (← IO.FS.readFile path) with
     | .error e => IO.eprintln e; return 2

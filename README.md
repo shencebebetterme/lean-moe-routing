@@ -53,6 +53,31 @@ accepted, 1 means a rejected trace or insufficient current capacity, and
 highest status. See [the format guide](docs/trace.md) for input fields,
 limits, interpretation and a compact JSON example.
 
+## Two ranks can agree on the wrong dispatch
+
+Two CPU Gloo workers send eight job IDs and return scalar expert outputs.
+With split vectors [3,1] and [0,4], the first command reports
+`[-16,18,-11,-18]`. The second exits 1 after a swap of two IDs on both
+ends of a transfer. A [communication check](https://github.com/shencebebetterme/lean-collectives)
+alone accepts that exchange. Its order disagrees with the router.
+
+```sh
+.lake/build/bin/moe --ep examples/ep.json examples/ep-transport.json
+.lake/build/bin/moe --ep examples/ep.json examples/ep-transport-bad.json
+.lake/build/bin/moe --emit-lean --ep examples/ep.json examples/ep-transport.json > /tmp/EP.lean
+lake env lean -DwarningAsError=true /tmp/EP.lean
+```
+
+[Reproduce all 13 PyTorch comparisons](docs/parallel.md) or run
+`scripts/check.sh` without PyTorch for the recorded cases, 21 mutations
+and kernel replay. The [proof](Moe/Parallel.lean) links source ranks,
+global and local expert IDs, padded worker rows, two AllToAll calls,
+inverse indices and observed weights to a dense single-process sum.
+This L5 result applies to the documented integer trace contract. It
+assumes trusted dense tables, faithful recording and no machine overflow.
+The example communicates job IDs with replicated inputs. It does not verify
+the network, floating-point reductions or a production MoE runtime.
+
 ## Replay an input in the kernel
 
 ```sh
