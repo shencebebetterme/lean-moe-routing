@@ -1,12 +1,46 @@
 # Lean MoE Routing
 
-[中文](README.zh-CN.md) · [Trace format](docs/trace.md) · [Proof map](docs/proofs.md) · [LeanFactory](https://github.com/shencebebetterme/LeanFactory)
+Follow a token from top-k selection through expert dispatch and back to its weighted output.
 
-Verify top-k routing, expert capacity, dispatch and weighted recombination in Lean 4. The checker follows token–expert pairs across Gloo ranks, including padding and permutations. For bounded integer score errors it computes the minimum safe uniform capacity or exhibits an overflowing batch.
+[中文](README.zh-CN.md) · [Worker traces](docs/workers.md) · [Proof map](docs/proofs.md) · [LeanFactory](https://github.com/shencebebetterme/LeanFactory)
 
-[Replay a proof](https://github.com/shencebebetterme/LeanFactory/blob/main/PROJECTS.md#lean-moe-routing)
+> **An expert read −1 instead of −2. All three Gloo exchanges and all four combined outputs still matched.**
+
+After changing a dispatch permutation or a padded expert layout, use the
+[worker checker](scripts/workers.py) to compare each received job with the
+features the expert actually used. It follows the job through both linear
+layers, ReLU and the return path to the source token.
+
+## Locate the wrong read
+
+Run from the repository root with Lean 4.35.0 via Elan and Python 3.10+.
+The saved PyTorch captures replay offline with the Python standard library.
+
+```sh
+lake build
+python3 -S scripts/workers.py examples/workers.json
+
+# Counterexample, expected exit 1
+python3 -S scripts/workers.py examples/workers-bad.json
+```
+
+| Two-rank capture | `combined` | Exit | `error` |
+|---|---|---:|---|
+| [Original](examples/workers.json) | `[4,97,-1,180]` | 0 | `null` |
+| [Feature changed after reception](examples/workers-bad.json) | `[4,97,-1,180]` | 1 | `worker_input` |
+
+In the second report, `detail` locates job 5 on rank 1, local expert 0,
+slot 1. Check how receive offset 1 feeds that slot. Component 0 should
+be −2, but the worker recorded −1. The [Lean proof](Moe/Workers.lean)
+checks this discrepancy even though the returned value is unchanged.
+
+[Why ReLU hides this change](#a-worker-can-read-the-wrong-features-and-return-the-right-answer) · [Replay a proof](https://github.com/shencebebetterme/LeanFactory/blob/main/PROJECTS.md#lean-moe-routing)
 
 ## Scope
+
+The [routing checker](docs/trace.md) also verifies top-k selection, capacity,
+dispatch and weighted recombination. For bounded integer score errors it
+computes the minimum safe uniform capacity or exhibits an overflowing batch.
 
 Proofs start at integer scores and typed lists. The router has no token
 dropping, capacity rerouting, grouped constraints or stochastic noise.
@@ -111,20 +145,25 @@ ID or index is unobservable.
 
 ## A worker can read the wrong features and return the right answer
 
-In this [two-rank Gloo run](examples/workers.json), rank 0 sends token 2
-to global expert 2. Rank 1 receives job 5, gathers its three features into
-slot 1 of local row 0 and computes a two-layer integer MLP. The first
-hidden neuron sees −10. In the [faulty run](examples/workers-bad.json)
-the first feature changes from −2 to −1 **after reception**. The neuron
-now sees −9. ReLU maps both values to zero, so all three Gloo exchanges,
-every restored scalar and the final outputs `[4,97,-1,180]` still agree.
+Rank 0 sends token 2 to global expert 2. On rank 1 the first hidden neuron
+of the [two-layer expert](docs/workers.md#what-the-silent-fault-changes)
+computes `x[0] − 3 × x[1] + x[2]`. Only its first input changes.
+
+| Job 5 | Worker features | Neuron 0 before ReLU | Hidden vector | Reply |
+|---|---|---:|---|---:|
+| Original | `[-2,3,1]` | −10 | `[0,6]` | −11 |
+| Wrong read | `[-1,3,1]` | −9 | `[0,6]` | −11 |
+
+ReLU clips both negative values to zero. All eight restored scalars agree,
+including the −11 that contributes to token 2's sum of `32 + 3 × (−11) = −1`.
+
+To save a certificate after `lake build`, then compare with a fault that
+does change the reply, run the following commands.
 
 ```sh
-lake build
 out=$(mktemp -d)
 python3 -S scripts/workers.py examples/workers.json --write "$out/Workers.lean"
 python3 -S scripts/workers.py examples/workers.json --verify "$out/Workers.lean"
-python3 -S scripts/workers.py examples/workers-bad.json         # exit 1, worker_input
 python3 -S scripts/workers.py examples/workers-output-bad.json  # exit 1, worker_output
 ```
 

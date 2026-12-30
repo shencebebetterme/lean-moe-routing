@@ -1,12 +1,42 @@
 # Lean MoE Routing · 混合专家路由
 
-[English](README.md) · [输入格式](docs/trace.md) · [定理索引](docs/proofs.md) · [LeanFactory](https://github.com/shencebebetterme/LeanFactory/blob/main/README.zh-CN.md)
+从 top-k 选路出发，追踪每个词元发往哪个专家、专家实际读到什么，以及返回值如何加权合并。
 
-用 Lean 4 核验 Top-K 路由、专家容量、跨进程分发与加权合并。检查器跟踪 Gloo 记录中的词元与专家配对，核对填充和置换。在给定整数分数误差范围内，可求最小安全统一容量，并在容量不足时给出溢出批次。
+[English](README.md) · [专家执行记录](docs/workers.zh-CN.md) · [定理索引](docs/proofs.md) · [LeanFactory](https://github.com/shencebebetterme/LeanFactory/blob/main/README.zh-CN.md)
 
-[复验命令与证明](https://github.com/shencebebetterme/LeanFactory/blob/main/PROJECTS.md#lean-moe-routing)
+> **专家把 −2 读成了 −1。三轮 Gloo 通信和四个词元的合并结果仍与正确执行完全一致。**
+
+改动分发置换或专家槽位的填充布局后，可以用[检查器](scripts/workers.py)逐项比对
+进程收到的特征和专家实际使用的特征。它沿着任务编号，跟踪两层线性变换、ReLU 和回传到源词元的结果。
+
+## 定位读错的特征
+
+在仓库根目录运行以下命令。用 Elan 安装 Lean 4.35.0，准备 Python 3.10 或更新版本。
+离线复验已有 PyTorch 记录只需 Python 标准库和 Lean。
+
+```sh
+lake build
+python3 -S scripts/workers.py examples/workers.json
+
+# 反例，预期退出码 1
+python3 -S scripts/workers.py examples/workers-bad.json
+```
+
+| 双进程实测 | 合并结果 `combined` | 退出码 | `error` |
+|---|---|---:|---|
+| [正常执行](examples/workers.json) | `[4,97,-1,180]` | 0 | `null` |
+| [接收后改动特征](examples/workers-bad.json) | `[4,97,-1,180]` | 1 | `worker_input` |
+
+第二份报告的 `detail` 将任务 5 定位到进程 1、本地专家 0 的槽位 1。
+先检查接收缓冲区偏移 1 到该槽位的取数过程。第 0 个分量应为 −2，实测为 −1。
+即使回传值没有变化，[Lean 证明](Moe/Workers.lean)也会核实这处差异。
+
+[ReLU 为何掩盖错读](#专家读错输入为什么收发和最终结果都对) · [复验命令与证明](https://github.com/shencebebetterme/LeanFactory/blob/main/PROJECTS.md#lean-moe-routing)
 
 ## 证明边界
+
+[路由检查器](docs/trace.md)还核验 Top-K 选择、专家容量、分发与加权合并。
+当整数分数误差有界时，可计算最小安全统一容量，并在容量不足时给出溢出批次。
 
 模型从整数分数和已解码的列表开始，容量不足则拒绝，不丢弃或改派任务。
 最坏负载按每个分数可独立扰动计算，若误差之间存在相关性，实际所需容量可能更小。
@@ -93,19 +123,23 @@ python3 scripts/verify_ep.py examples/ep.json examples/ep-transport.json /tmp/EP
 
 ## 专家读错输入，为什么收发和最终结果都对？
 
-[双进程 Gloo 记录](examples/workers.json)中，进程 0 将词元 2 发往全局专家 2。
-进程 1 接收任务 5，把三个特征放入本地第 0 行的 1 号槽位，再计算两层整数 MLP。
-第一个神经元的激活前数值是 −10。[故障记录](examples/workers-bad.json)
-在**接收之后**将首个输入从 −2 改成 −1，激活前数值变成 −9。
-两者经过 ReLU 都是零，三轮 Gloo 通信、恢复的每个标量和最终结果
-`[4,97,-1,180]` 完全相同。
+进程 0 将词元 2 发给全局专家 2。进程 1 上的[两层专家网络](docs/workers.zh-CN.md)
+在第一个隐藏神经元计算 `x[0] − 3 × x[1] + x[2]`。两次执行仅第一个输入分量不同。
+
+| 任务 5 | 专家读取的特征 | 神经元 0 激活前 | 隐藏向量 | 回传值 |
+|---|---|---:|---|---:|
+| 正常执行 | `[-2,3,1]` | −10 | `[0,6]` | −11 |
+| 错读输入 | `[-1,3,1]` | −9 | `[0,6]` | −11 |
+
+ReLU 将两个负数都截为零。逆置换恢复的八个标量全部相同，其中 −11 参与词元 2
+的加权合并，结果为 `32 + 3 × (−11) = −1`。
+
+执行 `lake build` 后，可用以下命令保存并复验证书，再对照一次确实改变回传值的故障。
 
 ```sh
-lake build
 out=$(mktemp -d)
 python3 -S scripts/workers.py examples/workers.json --write "$out/Workers.lean"
 python3 -S scripts/workers.py examples/workers.json --verify "$out/Workers.lean"
-python3 -S scripts/workers.py examples/workers-bad.json         # 退出码 1，worker_input
 python3 -S scripts/workers.py examples/workers-output-bad.json  # 退出码 1，worker_output
 ```
 
