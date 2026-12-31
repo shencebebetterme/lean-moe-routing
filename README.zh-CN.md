@@ -2,7 +2,7 @@
 
 从 top-k 选路出发，追踪每个词元发往哪个专家、专家实际读到什么，以及返回值如何加权合并。
 
-[English](README.md) · [专家执行记录](docs/workers.zh-CN.md) · [定理索引](docs/proofs.md) · [LeanFactory](https://github.com/shencebebetterme/LeanFactory/blob/main/README.zh-CN.md)
+[English](README.md) · [专家执行记录](docs/workers.zh-CN.md) · [定理索引](docs/proofs.md) · [Hexagon 论文](https://hexagonmath.org/2612.12390v1) · [BibTeX](#引用) · [LeanFactory](https://github.com/shencebebetterme/LeanFactory/blob/main/README.zh-CN.md)
 
 > **专家把 −2 读成了 −1。三轮 Gloo 通信和四个词元的合并结果仍与正确执行完全一致。**
 
@@ -190,3 +190,23 @@ PYTHON=.venv/bin/python scripts/check.sh --ort
 NumPy 按专家分组、倒序、插入空槽，只计算入选的专家，再按来源合并。
 本机固定版本的 40 组记录共 650 个词元、2,470 个任务，均与 Lean 检查结果一致。
 [第一份记录](examples/onnx.json) 的合并结果为 `[38,88,76]`。无需下载模型和数据集。
+
+## 引用
+
+Ce Shen，[《Exact Robust Capacity for Top-k Expert Routing with lean-moe-routing》](https://hexagonmath.org/2612.12390v1)，Hexagon，2026 年。
+
+[PDF](https://hexagonmath.org/pdf/2612.12390v1) · [下载 BibTeX](https://hexagonmath.org/api/bibtex/2612.12390v1)
+
+```bibtex
+@misc{hexagon:2612.12390v1,
+  title={{Exact Robust Capacity for Top-k Expert Routing with lean-moe-routing}},
+  author={{Ce Shen}},
+  key={hexagon:2612.12390v1},
+  howpublished={Hexagon preprint hexagon:2612.12390v1},
+  year={2026},
+  note={Contributor credit: Ce Shen. Text origin: Primarily AI-generated.
+        All parts of this contribution have been checked and understood by a human.
+        Declared AI tools: OpenAI generative AI tool (AI)},
+  url={https://hexagonmath.org/2612.12390v1}
+}
+```

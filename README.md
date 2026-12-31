@@ -2,7 +2,7 @@
 
 Follow a token from top-k selection through expert dispatch and back to its weighted output.
 
-[中文](README.zh-CN.md) · [Worker traces](docs/workers.md) · [Proof map](docs/proofs.md) · [LeanFactory](https://github.com/shencebebetterme/LeanFactory)
+[中文](README.zh-CN.md) · [Worker traces](docs/workers.md) · [Proof map](docs/proofs.md) · [Hexagon paper](https://hexagonmath.org/2612.12390v1) · [BibTeX](#citation) · [LeanFactory](https://github.com/shencebebetterme/LeanFactory)
 
 > **An expert read −1 instead of −2. All three Gloo exchanges and all four combined outputs still matched.**
 
@@ -226,3 +226,23 @@ outputs. The Lean CLI checks each captured trace. In the pinned setup all
 40 traces agreed across 650 tokens and 2,470 active jobs. The first
 [fixture](examples/onnx.json) has selected IDs `[[0,1],[3,2],[3,1]]` and
 combined outputs `[38,88,76]`. No model or dataset download is needed.
+
+## Citation
+
+Ce Shen. [Exact Robust Capacity for Top-k Expert Routing with lean-moe-routing](https://hexagonmath.org/2612.12390v1). Hexagon, 2026.
+
+[PDF](https://hexagonmath.org/pdf/2612.12390v1) · [Download BibTeX](https://hexagonmath.org/api/bibtex/2612.12390v1)
+
+```bibtex
+@misc{hexagon:2612.12390v1,
+  title={{Exact Robust Capacity for Top-k Expert Routing with lean-moe-routing}},
+  author={{Ce Shen}},
+  key={hexagon:2612.12390v1},
+  howpublished={Hexagon preprint hexagon:2612.12390v1},
+  year={2026},
+  note={Contributor credit: Ce Shen. Text origin: Primarily AI-generated.
+        All parts of this contribution have been checked and understood by a human.
+        Declared AI tools: OpenAI generative AI tool (AI)},
+  url={https://hexagonmath.org/2612.12390v1}
+}
+```
